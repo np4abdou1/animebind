@@ -21,6 +21,23 @@ HEADERS = {
 }
 BASE_URL = "https://anslayer.com/anime/public"
 
+def retry_get(session, url, params=None, timeout=15, max_retries=5):
+    import random
+    for attempt in range(max_retries):
+        try:
+            res = session.get(url, params=params, timeout=timeout)
+            if res.status_code == 200:
+                return res
+            elif res.status_code == 429:
+                time.sleep(1.5 * (attempt + 1) + random.random())
+                continue
+        except Exception:
+            if attempt < max_retries - 1:
+                time.sleep(1 * (attempt + 1) + random.random())
+                continue
+        return None
+    return None
+
 # Shared sessions for connection reuse (HTTP keep-alive)
 _session = requests.Session()
 _session.headers.update(HEADERS)
@@ -340,8 +357,8 @@ def fetch_ranking_lists():
     console.print(f"[{Fore.GREEN}OK{Style.RESET_ALL}] All ranking lists safely mapped.")
 
 def fetch_anime_details(anime_id):
-    res = _session.get(f"{BASE_URL}/anime/get-anime-details", params={"anime_id": anime_id, "fetch_episodes": "Yes", "more_info": "Yes"})
-    if res.status_code != 200: return None
+    res = retry_get(_session, f"{BASE_URL}/anime/get-anime-details", params={"anime_id": anime_id, "fetch_episodes": "Yes", "more_info": "Yes"})
+    if not res: return None
     return res.json().get("response")
 
 def worker(anime_id):
@@ -399,19 +416,16 @@ def worker(anime_id):
                         
                         seen = set()
                         for cand_url in candidates:
-                            try:
-                                r = _muilt_session.get(cand_url, timeout=5)
-                                if r.status_code == 200:
-                                    links = r.json()
-                                    if isinstance(links, list):
-                                        for link in links:
-                                            if link not in seen:
-                                                seen.add(link)
-                                                label = resolve_muilt_label(link)
-                                                streams_data.append((ep.get("episode_id"), label, link))
-                                    break
-                            except Exception:
-                                continue
+                            muilt_res = retry_get(_muilt_session, cand_url, timeout=5)
+                            if muilt_res:
+                                links = muilt_res.json()
+                                if isinstance(links, list):
+                                    for link in links:
+                                        if link not in seen:
+                                            seen.add(link)
+                                            label = resolve_muilt_label(link)
+                                            streams_data.append((ep.get("episode_id"), label, link))
+                                break
                     except Exception:
                         streams_data.append((ep.get("episode_id"), "muilt", srv_url))
                 else:
@@ -430,8 +444,8 @@ def worker(anime_id):
         characters_data = []
         actors_data = []
         anime_characters_actors_data = []
-        char_res = _session.get(f"{BASE_URL}/animes/get-anime-characters", params={"json": json.dumps({"anime_id": anime_id, "type": "all"})})
-        if char_res.status_code == 200:
+        char_res = retry_get(_session, f"{BASE_URL}/animes/get-anime-characters", params={"json": json.dumps({"anime_id": anime_id, "type": "all"})})
+        if char_res and char_res.status_code == 200:
             char_data = char_res.json()
             for c_group in ["main", "supporting"]:
                 for c in char_data.get(c_group, []):
@@ -487,7 +501,7 @@ def main():
     ) as progress:
         task_id = progress.add_task("extracting", total=len(ids), latest_anime="Starting background workers...")
         
-        with ThreadPoolExecutor(max_workers=80) as executor:
+        with ThreadPoolExecutor(max_workers=30) as executor:
             futures = {executor.submit(worker, aid): aid for aid in ids}
             for future in as_completed(futures):
                 aid = futures[future]
