@@ -90,6 +90,60 @@ final class AnimeController
 
         $anime = DB::table('animes')->where('anime_id', $episode->anime_id)->first();
         $streams = DB::table('streams')->where('episode_id', $id)->get();
+        
+        $expandedStreams = [];
+        foreach ($streams as $stream) {
+            if ($stream->server_name === 'muilt') {
+                // Fetch muilt JSON and expand into multiple servers
+                try {
+                    $response = Http::timeout(10)->get($stream->url);
+                    if ($response->successful()) {
+                        $links = $response->json();
+                        if (is_array($links)) {
+                            foreach ($links as $link) {
+                                $label = 'سيرفر';
+                                if (str_contains($link, 'mediafire.com')) {
+                                    if (str_contains($link, 'uhd') || str_contains($link, '1080')) {
+                                        $label = 'MF - 1080p';
+                                    } elseif (str_contains($link, 'h.mp4') || str_contains($link, '720')) {
+                                        $label = 'MF - 720p';
+                                    } else {
+                                        $label = 'MF';
+                                    }
+                                } elseif (str_contains($link, 'streamtape')) {
+                                    $label = 'ST';
+                                } elseif (str_contains($link, 'ok.ru')) {
+                                    $label = 'OK.ru';
+                                } elseif (str_contains($link, 'goodstream')) {
+                                    $label = 'GDS';
+                                } elseif (str_contains($link, 'vinovo')) {
+                                    $label = 'VNO';
+                                } elseif (str_contains($link, 'voe')) {
+                                    $label = 'VOE';
+                                } elseif (str_contains($link, 'pixeldrain')) {
+                                    $label = 'PixelDrain';
+                                } elseif (str_contains($link, 'lulustream')) {
+                                    $label = 'Lulu';
+                                } elseif (str_contains($link, 'streamwish')) {
+                                    $label = 'StreamWish';
+                                } elseif (str_contains($link, 'vidmoly')) {
+                                    $label = 'VidMoly';
+                                } elseif (str_contains($link, 'vidoza')) {
+                                    $label = 'Vidoza';
+                                }
+                                $expandedStreams[] = (object)['server_name' => $label, 'url' => $link];
+                            }
+                        }
+                    }
+                } catch (\Exception $e) {
+                    // Fallback: keep the original muilt entry
+                    $expandedStreams[] = $stream;
+                }
+            } else {
+                $expandedStreams[] = $stream;
+            }
+        }
+        $streams = $expandedStreams;
 
         return view('episode', compact('episode', 'anime', 'streams'));
     }
