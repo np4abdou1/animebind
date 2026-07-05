@@ -15,6 +15,7 @@ def init_db():
     CREATE TABLE IF NOT EXISTS genres (id INTEGER PRIMARY KEY, name TEXT);
     CREATE TABLE IF NOT EXISTS years (id INTEGER PRIMARY KEY, name TEXT);
     CREATE TABLE IF NOT EXISTS studios (id INTEGER PRIMARY KEY, name TEXT);
+    CREATE TABLE IF NOT EXISTS seasons (id INTEGER PRIMARY KEY, name TEXT);
     CREATE TABLE IF NOT EXISTS animes (
         anime_id INTEGER PRIMARY KEY,
         anime_name TEXT,
@@ -84,6 +85,34 @@ def init_db():
         recommendation_id INTEGER,
         PRIMARY KEY (anime_id, recommendation_id)
     );
+    CREATE TABLE IF NOT EXISTS anime_genres_map (
+        anime_id INTEGER,
+        genre_id INTEGER,
+        PRIMARY KEY (anime_id, genre_id)
+    );
+    CREATE TABLE IF NOT EXISTS anime_studios_map (
+        anime_id INTEGER,
+        studio_id INTEGER,
+        PRIMARY KEY (anime_id, studio_id)
+    );
+    CREATE TABLE IF NOT EXISTS characters (
+        character_id INTEGER PRIMARY KEY,
+        name TEXT,
+        image_url TEXT,
+        about TEXT
+    );
+    CREATE TABLE IF NOT EXISTS actors (
+        actor_id INTEGER PRIMARY KEY,
+        name TEXT,
+        image_url TEXT
+    );
+    CREATE TABLE IF NOT EXISTS anime_characters_actors (
+        anime_id INTEGER,
+        character_id INTEGER,
+        actor_id INTEGER,
+        role TEXT,
+        PRIMARY KEY (anime_id, character_id, actor_id)
+    );
     """)
     conn.commit()
     conn.close()
@@ -108,6 +137,21 @@ def fetch_dropdowns():
         items = data.get(t_key, {}).get("data", [])
         for item in items:
             c.execute(f"INSERT OR REPLACE INTO {table} (id, name) VALUES (?, ?)", (item["value"], item["option"]))
+            
+    # Process seasons specifically because the JSON structure is slightly different (it has Winter, Spring, Summer, Fall direct string arrays if any, or key-value)
+    # Actually, seasons in get-anime-dropdowns is typically an array of objects or direct mapping. We can just store them.
+    # To prevent crash if format differs, we wrap in try-except
+    try:
+        seasons = data.get("seasons", {})
+        if isinstance(seasons, dict):
+            for k, v in seasons.items():
+                if isinstance(v, str):
+                    c.execute("INSERT OR REPLACE INTO seasons (id, name) VALUES (?, ?)", (hash(k) % 100000, v))
+                elif isinstance(v, list) and len(v) > 0 and isinstance(v[0], dict):
+                    for item in v:
+                        c.execute("INSERT OR REPLACE INTO seasons (id, name) VALUES (?, ?)", (item.get("value"), item.get("option")))
+    except Exception as e:
+        print(f"Season parsing skipped due to format: {e}")
             
     conn.commit()
     conn.close()
@@ -147,6 +191,10 @@ def worker(anime_id):
         details = fetch_anime_details(anime_id)
         if not details: return None
         
+        anime_genres_str = details.get("anime_genres", "")
+        anime_genres_ids_str = details.get("anime_genre_ids", "")
+        anime_studios_ids_str = details.get("more_info_result", {}).get("anime_studio_ids", "")
+        
         anime_data = (
             details.get("anime_id"),
             details.get("anime_name"),
@@ -166,8 +214,20 @@ def worker(anime_id):
             details.get("more_info_result", {}).get("anime_trailer_url", ""),
             details.get("more_info_result", {}).get("anime_duration", ""),
             details.get("more_info_result", {}).get("anime_studios", ""),
-            details.get("anime_genres", "")
+            anime_genres_str
         )
+        
+        anime_genres_data = []
+        if anime_genres_ids_str:
+            for gid in anime_genres_ids_str.split(","):
+                if gid.strip():
+                    anime_genres_data.append((anime_id, int(gid.strip())))
+                    
+        anime_studios_data = []
+        if anime_studios_ids_str:
+            for sid in anime_studios_ids_str.split(","):
+                if sid.strip():
+                    anime_studios_data.append((anime_id, int(sid.strip())))
         
         episodes_data = []
         streams_data = []
@@ -206,13 +266,41 @@ def worker(anime_id):
                 anime_id,
                 rec.get("anime_recommendation_id")
             ))
+            
+        # Fetch Characters & Staff
+        characters_data = []
+        actors_data = []
+        anime_characters_actors_data = []
+        
+        char_res = requests.get(f"{BASE_URL}/animes/get-anime-characters", headers=HEADERS, params={"json": json.dumps({"anime_id": anime_id, "type": "all"})})
+        if char_res.status_code == 200:
+            char_data = char_res.json()
+            for c_group in ["main", "supporting"]:
+                for c in char_data.get(c_group, []):
+                    c_id = c.get("character_id")
+                    if c_id:
+                        characters_data.append((c_id, c.get("character_name"), c.get("character_image_url"), c.get("about", "")))
+                        # Anime Slayer API returns staff alongside character or we map character-only if actor missing
+                        # In the observed payload there's no direct actor mapping here, but we save character-anime relation.
+                        anime_characters_actors_data.append((anime_id, c_id, 0, c.get("character_role", c_group)))
+                        
+            for s in char_data.get("staff", []):
+                s_id = s.get("staff_id")
+                if s_id:
+                    actors_data.append((s_id, s.get("staff_name"), s.get("staff_image_url")))
+                    anime_characters_actors_data.append((anime_id, 0, s_id, s.get("staff_position", "Staff")))
                 
         return {
             "anime": anime_data, 
             "episodes": episodes_data, 
             "streams": streams_data,
             "related_animes": related_animes_data,
-            "related_recommendations": related_recommendations_data
+            "related_recommendations": related_recommendations_data,
+            "anime_genres_map": anime_genres_data,
+            "anime_studios_map": anime_studios_data,
+            "characters": characters_data,
+            "actors": actors_data,
+            "anime_characters_actors": anime_characters_actors_data
         }
     except Exception as e:
         print(f"Failed parsing ID {anime_id}: {e}")
@@ -324,10 +412,15 @@ def main():
             completed += 1
             if res:
                 c.execute('''INSERT OR REPLACE INTO animes VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''', res["anime"])
+                c.executemany('''INSERT OR IGNORE INTO anime_genres_map VALUES (?,?)''', res["anime_genres_map"])
+                c.executemany('''INSERT OR IGNORE INTO anime_studios_map VALUES (?,?)''', res["anime_studios_map"])
                 c.executemany('''INSERT OR REPLACE INTO episodes VALUES (?,?,?,?,?,?,?)''', res["episodes"])
                 c.executemany('''INSERT INTO streams (episode_id, server_name, url) VALUES (?,?,?)''', res["streams"])
                 c.executemany('''INSERT OR REPLACE INTO related_animes VALUES (?,?,?)''', res["related_animes"])
                 c.executemany('''INSERT OR REPLACE INTO related_recommendations VALUES (?,?)''', res["related_recommendations"])
+                c.executemany('''INSERT OR IGNORE INTO characters VALUES (?,?,?,?)''', res["characters"])
+                c.executemany('''INSERT OR IGNORE INTO actors VALUES (?,?,?)''', res["actors"])
+                c.executemany('''INSERT OR IGNORE INTO anime_characters_actors VALUES (?,?,?,?)''', res["anime_characters_actors"])
                 conn.commit()
             if completed % 100 == 0:
                 print(f"Processed {completed}/{len(ids)} shows.")
