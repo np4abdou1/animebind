@@ -3,41 +3,25 @@
 @section('title', 'نتائج البحث')
 
 @section('content')
-    <h1 class="text-2xl font-bold text-white mb-6 border-r-4 border-white pr-3">نتائج البحث في الأرشيف</h1>
+    <x-section-heading>نتائج البحث</x-section-heading>
 
     @if($animes->isEmpty())
-        <div class="text-center py-12 bg-[#121212] rounded-lg border border-[#222]">
-            <span class="text-4xl">🔍</span>
-            <h3 class="text-md font-bold text-white mt-3">لم يتم العثور على نتائج</h3>
-            <p class="text-xs text-gray-500 mt-1">تأكد من كتابة اسم الأنمي بشكل صحيح أو تغيير معايير البحث.</p>
-            <a href="{{ route('home') }}" class="mt-4 inline-block text-xs bg-white text-black font-bold px-4 py-2 rounded hover:bg-gray-200 transition">
-                العودة للرئيسية
-            </a>
+        <div class="card-base p-10 text-center">
+            <div class="w-12 h-12 rounded-full bg-elevated flex items-center justify-center mx-auto mb-3">
+                <svg class="w-5 h-5 text-dim" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+            </div>
+            <h3 class="text-sm font-bold text-text mb-1">لم يتم العثور على نتائج</h3>
+            <p class="text-xs text-dim mb-3">تأكد من كتابة الاسم بشكل صحيح أو تغيير معايير البحث.</p>
+            <a href="{{ route('home') }}" class="btn-primary inline-block text-xs">العودة للرئيسية</a>
         </div>
     @else
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-8">
+        <div class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3 mb-6">
             @foreach($animes as $anime)
-                <a href="{{ route('anime.show', $anime->anime_id) }}" class="group bg-[#121212] border border-[#1c1c1c] hover:border-gray-500 rounded overflow-hidden flex flex-col transition">
-                    <div class="aspect-[3/4] bg-black overflow-hidden relative">
-                        <img src="{{ $anime->anime_cover_image_url }}" alt="{{ $anime->anime_name }}" 
-                             class="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition duration-300">
-                        <div class="absolute top-2 right-2 bg-black bg-opacity-80 px-2 py-0.5 rounded text-[10px] text-white">
-                            {{ $anime->anime_type }}
-                        </div>
-                    </div>
-                    <div class="p-3 flex-grow flex flex-col justify-between">
-                        <h4 class="text-sm font-semibold text-white line-clamp-2 group-hover:text-gray-300 transition">
-                            {{ $anime->anime_name }}
-                        </h4>
-                        <span class="text-xs text-gray-500 mt-2 block">★ {{ $anime->anime_rating }} / 10</span>
-                    </div>
-                </a>
+                <x-anime-card :anime="$anime" />
             @endforeach
         </div>
-
-        <!-- Pagination -->
-        <div class="mt-8 flex justify-center">
-            {{ $animes->appends(request()->query())->links('pagination::tailwind') }}
+        <div class="flex justify-center">
+            {{ $animes->appends(request()->query())->links('vendor.pagination.tailwind') }}
         </div>
     @endif
 @endsection

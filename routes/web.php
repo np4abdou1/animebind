@@ -1,11 +1,11 @@
 <?php
 
-use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\AnimeController;
+use Illuminate\Support\Facades\Route;
 
 Route::get('/', [AnimeController::class, 'index'])->name('home');
 Route::get('/anime/{id}', [AnimeController::class, 'show'])->name('anime.show');
-Route::get('/episode/{id}', [AnimeController::class, 'episode'])->name('episode.show');
+Route::get('/anime/{anime}/episode/{episode}', [AnimeController::class, 'episode'])->name('episode.show');
 Route::get('/rankings', [AnimeController::class, 'rankings'])->name('rankings');
 Route::get('/seasons', [AnimeController::class, 'seasons'])->name('seasons');
 Route::get('/news', [AnimeController::class, 'news'])->name('news');

@@ -44,15 +44,16 @@ final class AnimeController
     public function index(): View
     {
         $latestRaw = $this->api('animes/get-published-animes', [
-            'json' => json_encode(['list_type' => 'filter', '_limit' => 20, '_order_by' => 'latest_first'])
+            'json' => json_encode(['list_type' => 'latest_updated_episode_new', '_limit' => 20])
         ]);
         $latestShows = $latestRaw['response']['data'] ?? [];
         $latestEpisodes = [];
         foreach ($latestShows as $s) {
             $ep = new \stdClass();
-            $ep->episode_id = $s['anime_id'];
-            $ep->episode_name = 'الحلقة الأخيرة';
+            $ep->episode_id = $s['latest_episode_id'] ?? $s['anime_id'];
+            $ep->episode_name = $s['latest_episode_name'] ?? 'الحلقة الأخيرة';
             $ep->episode_number = 0;
+            $ep->anime_id = $s['anime_id'];
             $ep->anime_name = $s['anime_name'];
             $ep->anime_cover_image_url = $s['anime_cover_image_url'] ?? '';
             $latestEpisodes[] = $ep;
@@ -175,12 +176,12 @@ final class AnimeController
         ]);
     }
 
-    public function episode(int $id): View
+    public function episode(int $anime, int $episode): View
     {
-        $cacheKey = 'episode_'.$id;
-        $data = Cache::remember($cacheKey, now()->addMinutes(5), function () use ($id) {
+        $cacheKey = 'episode_'.$anime.'_'.$episode;
+        $data = Cache::remember($cacheKey, now()->addMinutes(5), function () use ($anime, $episode) {
             $raw = $this->apiPost('episodes/get-episodes-new', [
-                'json' => json_encode(['episode_ids' => [$id], 'limit' => 1])
+                'json' => json_encode(['anime_id' => $anime, 'episode_ids' => [$episode], 'limit' => 1])
             ]);
             return $raw['response']['data'][0] ?? null;
         });
