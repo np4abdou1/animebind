@@ -185,30 +185,30 @@ def fetch_dropdowns():
         res = _session.get(f"{BASE_URL}/animes/get-anime-dropdowns")
         if res.status_code != 200: return
         data = res.json().get("response", {})
-        
+    
     conn = sqlite3.connect(DB_FILE)
     conn.execute("PRAGMA synchronous = OFF")
     conn.execute("PRAGMA journal_mode = MEMORY")
     conn.execute("PRAGMA cache_size = 10000")
     c = conn.cursor()
-        
-        for t_key, table in [("anime_genres", "genres"), ("anime_release_years", "years"), ("anime_studio_ids", "studios")]:
-            items = data.get(t_key, {}).get("data", [])
-            for item in items:
-                c.execute(f"INSERT OR REPLACE INTO {table} (id, name) VALUES (?, ?)", (item["value"], item["option"]))
-                
-        try:
-            seasons = data.get("seasons", {})
-            if isinstance(seasons, dict):
-                for k, v in seasons.items():
-                    if isinstance(v, str):
-                        c.execute("INSERT OR REPLACE INTO seasons (id, name) VALUES (?, ?)", (hash(k) % 100000, v))
-                    elif isinstance(v, list) and len(v) > 0 and isinstance(v[0], dict):
-                        for item in v:
-                            c.execute("INSERT OR REPLACE INTO seasons (id, name) VALUES (?, ?)", (item.get("value"), item.get("option")))
-        except Exception: pass
-        conn.commit()
-        conn.close()
+    
+    for t_key, table in [("anime_genres", "genres"), ("anime_release_years", "years"), ("anime_studio_ids", "studios")]:
+        items = data.get(t_key, {}).get("data", [])
+        for item in items:
+            c.execute(f"INSERT OR REPLACE INTO {table} (id, name) VALUES (?, ?)", (item["value"], item["option"]))
+    
+    try:
+        seasons = data.get("seasons", {})
+        if isinstance(seasons, dict):
+            for k, v in seasons.items():
+                if isinstance(v, str):
+                    c.execute("INSERT OR REPLACE INTO seasons (id, name) VALUES (?, ?)", (hash(k) % 100000, v))
+                elif isinstance(v, list) and len(v) > 0 and isinstance(v[0], dict):
+                    for item in v:
+                        c.execute("INSERT OR REPLACE INTO seasons (id, name) VALUES (?, ?)", (item.get("value"), item.get("option")))
+    except Exception: pass
+    conn.commit()
+    conn.close()
     console.print(f"[{Fore.GREEN}OK{Style.RESET_ALL}] Dropdowns metadata safely persisted.")
 
 def fetch_all_anime_ids():
@@ -334,9 +334,7 @@ def fetch_ranking_lists():
                 actual_limit = int(data.get("meta_data", {}).get("_limit", limit))
                 if len(shows) < actual_limit: break
                 offset += actual_limit
-                    progress.advance(task_id)
-            
-            
+            progress.advance(task_id)
     conn.commit()
     conn.close()
     console.print(f"[{Fore.GREEN}OK{Style.RESET_ALL}] All ranking lists safely mapped.")
