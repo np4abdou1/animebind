@@ -220,7 +220,7 @@ def fetch_recommendations():
     
     with console.status(f"[{Fore.CYAN}FETCHING{Style.RESET_ALL}] Community Recommendations...") as status:
         while True:
-            payload = {"_limit": limit, "_offset": offset}
+            payload = {"list_type": "all", "_limit": limit, "_offset": offset}
             res = requests.get(f"{BASE_URL}/recommendations/get-published-recommendations", headers=HEADERS, params={"json": json.dumps(payload)})
             if res.status_code != 200: break
             data = res.json().get("response", {})
