@@ -6,8 +6,9 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Http;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
 use Illuminate\View\View;
 
 final class AnimeController
@@ -256,7 +257,7 @@ final class AnimeController
             $animes[] = $a;
         }
 
-        return view('search', compact('animes'));
+        return view('search', ['animes' => $this->wrapPaginated($animes)]);
     }
 
     public function rankings(Request $request): View
@@ -282,7 +283,7 @@ final class AnimeController
             $animes[] = $a;
         }
 
-        return view('rankings', compact('animes', 'type'));
+        return view('rankings', ['animes' => $this->wrapPaginated($animes), 'type' => $type]);
     }
 
     public function seasons(Request $request): View
@@ -317,7 +318,7 @@ final class AnimeController
         $years_raw = $dropdowns['response']['anime_release_years']['data'] ?? [];
         $years = $this->mapDropdown($years_raw);
 
-        return view('seasons', compact('animes', 'season', 'year', 'seasons', 'years'));
+        return view('seasons', ['animes' => $this->wrapPaginated($animes), 'season' => $season, 'year' => $year, 'seasons' => $seasons, 'years' => $years]);
     }
 
     public function news(): View
@@ -335,7 +336,7 @@ final class AnimeController
             $news[] = $item;
         }
 
-        return view('news', compact('news'));
+        return view('news', ['news' => $this->wrapPaginated($news, 15)]);
     }
 
     public function recommendations(): View
@@ -359,7 +360,7 @@ final class AnimeController
             $recommendations[] = $rec;
         }
 
-        return view('recommendations', compact('recommendations'));
+        return view('recommendations', ['recommendations' => $this->wrapPaginated($recommendations, 15)]);
     }
 
     public function resolveStream(Request $request): JsonResponse
@@ -415,6 +416,18 @@ final class AnimeController
             $result[] = $obj;
         }
         return $result;
+    }
+
+    private function wrapPaginated(array $items, int $perPage = 30): LengthAwarePaginator
+    {
+        $page = (int) request()->query('page', 1);
+        return new LengthAwarePaginator(
+            $items,
+            count($items),
+            $perPage,
+            $page,
+            ['path' => request()->url(), 'query' => request()->query()]
+        );
     }
 
     private function resolveLabel(string $url): string
