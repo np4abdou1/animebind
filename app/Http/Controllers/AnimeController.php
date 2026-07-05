@@ -75,7 +75,7 @@ final class AnimeController
             ->join('recommendations', 'related_recommendations.recommendation_id', '=', 'recommendations.id')
             ->join('animes', 'recommendations.recommended_anime_id', '=', 'animes.anime_id')
             ->where('related_recommendations.anime_id', $id)
-            ->select('animes.anime_id', 'animes.anime_name', 'animes.anime_cover_image_url', 'recommendations.recommendation_comments')
+            ->select('animes.anime_id', 'animes.anime_name', 'animes.anime_cover_image_url', 'recommendations.comments as recommendation_comments')
             ->get();
 
         return view('anime', compact('anime', 'episodes', 'characters', 'related', 'recommendations'));
