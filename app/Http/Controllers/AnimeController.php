@@ -51,6 +51,7 @@ final class AnimeController
             $ep = new \stdClass();
             $ep->episode_id = $s['anime_id'];
             $ep->episode_name = 'الحلقة الأخيرة';
+            $ep->episode_number = 0;
             $ep->anime_name = $s['anime_name'];
             $ep->anime_cover_image_url = $s['anime_cover_image_url'] ?? '';
             $latestEpisodes[] = $ep;
