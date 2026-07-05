@@ -20,6 +20,46 @@ HEADERS = {
 }
 BASE_URL = "https://anslayer.com/anime/public"
 
+def resolve_muilt_label(url: str) -> str:
+    if "mediafire.com" in url:
+        url_lower = url.lower()
+        if any(x in url_lower for x in ["uhd", "1080p", "_hh"]):
+            return "MF - 1080p"
+        elif any(x in url_lower for x in ["h.mp4", "720p", "_h"]):
+            return "MF - 720p"
+        elif any(x in url_lower for x in ["s.mp4", "480p", "_s"]):
+            return "MF - 480p"
+        elif any(x in url_lower for x in ["m.mp4", "360p", "_m"]):
+            return "MF - 360p"
+        return "MF"
+    if "streamtape" in url: return "ST"
+    if "vinovo" in url: return "VNO"
+    if "goodstream" in url: return "GDS"
+    if "ok.ru" in url: return "OK.ru"
+    if "filemoon" in url: return "Filemoon"
+    if "pixeldrain" in url: return "PixelDrain"
+    if "lulustream" in url: return "LuluStream"
+    if "voe" in url or "roberteachfinal" in url: return "VOE"
+    if "mixdrop" in url: return "Mixdrop"
+    if "mp4upload" in url: return "Mp4upload"
+    if "fembed" in url: return "Fembed"
+    if "uptostream" in url: return "Uptostream"
+    if "vidmoly" in url: return "VidMoly"
+    if "doodstream" in url: return "Doodstream"
+    if "qiwi" in url: return "Qiwi"
+    if "streamwish" in url: return "StreamWish"
+    if "vidoza" in url: return "Vidoza"
+    if "zxhulu" in url: return "Zxhulu"
+    if "telegram" in url: return "Telegram"
+    # If no match, extract domain prefix
+    from urllib.parse import urlparse
+    try:
+        host = urlparse(url).hostname or "external"
+        parts = host.split(".")
+        return parts[-2].capitalize() if len(parts) >= 2 else host
+    except Exception:
+        return "External"
+
 def init_db():
     conn = sqlite3.connect(DB_FILE)
     c = conn.cursor()
@@ -332,7 +372,38 @@ def worker(anime_id):
                 ep.get("allow_comment"), ep.get("skip_from"), ep.get("skip_to")
             ))
             for stream in ep.get("episode_urls", []):
-                streams_data.append((ep.get("episode_id"), stream.get("episode_server_name"), stream.get("episode_url")))
+                srv_name = stream.get("episode_server_name")
+                srv_url = stream.get("episode_url")
+                
+                if srv_name == "muilt":
+                    # Expand muilt: fetch JSON array of provider links
+                    try:
+                        candidates = [srv_url]
+                        from urllib.parse import urlparse
+                        parsed = urlparse(srv_url)
+                        if parsed.hostname and parsed.hostname != "anslayer.com":
+                            candidates.append(f"https://anslayer.com{parsed.pathname}{parsed.query if parsed.query else ''}")
+                        
+                        seen = set()
+                        for cand_url in candidates:
+                            try:
+                                r = requests.get(cand_url, timeout=10)
+                                if r.status_code == 200:
+                                    links = r.json()
+                                    if isinstance(links, list):
+                                        for link in links:
+                                            if link not in seen:
+                                                seen.add(link)
+                                                label = resolve_muilt_label(link)
+                                                streams_data.append((ep.get("episode_id"), label, link))
+                                    break
+                            except Exception:
+                                continue
+                    except Exception:
+                        # Fallback: store raw muilt URL
+                        streams_data.append((ep.get("episode_id"), "muilt", srv_url))
+                else:
+                    streams_data.append((ep.get("episode_id"), srv_name, srv_url))
                 
         related_animes_data = []
         rel_animes = details.get("related_animes", {}).get("data", []) if isinstance(details.get("related_animes"), dict) else []
