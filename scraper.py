@@ -382,7 +382,10 @@ def worker(anime_id):
                         from urllib.parse import urlparse
                         parsed = urlparse(srv_url)
                         if parsed.hostname and parsed.hostname != "anslayer.com":
-                            candidates.append(f"https://anslayer.com{parsed.pathname}{parsed.query if parsed.query else ''}")
+                            anslayer_url = f"https://anslayer.com{parsed.path}"
+                            if parsed.query:
+                                anslayer_url += f"?{parsed.query}"
+                            candidates.append(anslayer_url)
                         
                         seen = set()
                         for cand_url in candidates:
@@ -400,7 +403,6 @@ def worker(anime_id):
                             except Exception:
                                 continue
                     except Exception:
-                        # Fallback: store raw muilt URL
                         streams_data.append((ep.get("episode_id"), "muilt", srv_url))
                 else:
                     streams_data.append((ep.get("episode_id"), srv_name, srv_url))
