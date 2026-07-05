@@ -73,6 +73,17 @@ def init_db():
         rank_position INTEGER,
         PRIMARY KEY (list_type, anime_id)
     );
+    CREATE TABLE IF NOT EXISTS related_animes (
+        anime_id INTEGER,
+        related_anime_id INTEGER,
+        relation_type TEXT,
+        PRIMARY KEY (anime_id, related_anime_id)
+    );
+    CREATE TABLE IF NOT EXISTS related_recommendations (
+        anime_id INTEGER,
+        recommendation_id INTEGER,
+        PRIMARY KEY (anime_id, recommendation_id)
+    );
     """)
     conn.commit()
     conn.close()
@@ -179,7 +190,30 @@ def worker(anime_id):
                     stream.get("episode_url")
                 ))
                 
-        return {"anime": anime_data, "episodes": episodes_data, "streams": streams_data}
+        related_animes_data = []
+        rel_animes = details.get("related_animes", {}).get("data", []) if isinstance(details.get("related_animes"), dict) else []
+        for rel in rel_animes:
+            related_animes_data.append((
+                anime_id,
+                rel.get("anime_id"),
+                rel.get("relation_type")
+            ))
+            
+        related_recommendations_data = []
+        rel_recs = details.get("related_recommendations", {}).get("data", []) if isinstance(details.get("related_recommendations"), dict) else []
+        for rec in rel_recs:
+            related_recommendations_data.append((
+                anime_id,
+                rec.get("anime_recommendation_id")
+            ))
+                
+        return {
+            "anime": anime_data, 
+            "episodes": episodes_data, 
+            "streams": streams_data,
+            "related_animes": related_animes_data,
+            "related_recommendations": related_recommendations_data
+        }
     except Exception as e:
         print(f"Failed parsing ID {anime_id}: {e}")
         return None
@@ -292,6 +326,8 @@ def main():
                 c.execute('''INSERT OR REPLACE INTO animes VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''', res["anime"])
                 c.executemany('''INSERT OR REPLACE INTO episodes VALUES (?,?,?,?,?,?,?)''', res["episodes"])
                 c.executemany('''INSERT INTO streams (episode_id, server_name, url) VALUES (?,?,?)''', res["streams"])
+                c.executemany('''INSERT OR REPLACE INTO related_animes VALUES (?,?,?)''', res["related_animes"])
+                c.executemany('''INSERT OR REPLACE INTO related_recommendations VALUES (?,?)''', res["related_recommendations"])
                 conn.commit()
             if completed % 100 == 0:
                 print(f"Processed {completed}/{len(ids)} shows.")
