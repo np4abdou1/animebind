@@ -432,6 +432,14 @@ def main():
                     progress.console.print(f"[{Fore.RED}ERROR{Style.RESET_ALL}] Failed ID {aid}: {err_msg}")
                     progress.update(task_id, advance=1, latest_anime=f"[red]Failed {aid}[/red]")
                 
+        # Clean up orphan database relations to ensure 100% database schema integrity
+        progress.console.print(f"[{Fore.CYAN}CLEANING{Style.RESET_ALL}] Aligning relational links and removing orphans...")
+        c.execute("DELETE FROM related_animes WHERE related_anime_id NOT IN (SELECT anime_id FROM animes) OR anime_id NOT IN (SELECT anime_id FROM animes)")
+        c.execute("DELETE FROM related_recommendations WHERE recommendation_id NOT IN (SELECT id FROM recommendations) OR anime_id NOT IN (SELECT anime_id FROM animes)")
+        c.execute("DELETE FROM anime_lists WHERE anime_id NOT IN (SELECT anime_id FROM animes)")
+        c.execute("DELETE FROM anime_characters_actors WHERE anime_id NOT IN (SELECT anime_id FROM animes) AND anime_id != 0")
+        conn.commit()
+                
     conn.close()
     console.print(f"\n[bold green]✓ Scraping Complete![/bold green] All {len(ids)} shows successfully dumped to [bold cyan]{DB_FILE}[/bold cyan]!")
 
