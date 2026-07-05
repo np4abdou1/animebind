@@ -9,7 +9,6 @@ from colorama import Fore, Style
 from rich.console import Console
 from rich.progress import Progress, SpinnerColumn, BarColumn, TextColumn, TimeElapsedColumn, TimeRemainingColumn
 
-# Initialize terminal colors and Rich console
 colorama.init(autoreset=True)
 console = Console()
 
@@ -134,9 +133,7 @@ def init_db():
 def fetch_dropdowns():
     with console.status(f"[{Fore.CYAN}FETCHING{Style.RESET_ALL}] Anime Metadata Dropdowns (Genres, Years, Studios, Seasons)...") as status:
         res = requests.get(f"{BASE_URL}/animes/get-anime-dropdowns", headers=HEADERS)
-        if res.status_code != 200: 
-            console.print(f"[{Fore.RED}ERROR{Style.RESET_ALL}] Failed to fetch dropdowns.")
-            return
+        if res.status_code != 200: return
         data = res.json().get("response", {})
         
         conn = sqlite3.connect(DB_FILE)
@@ -156,12 +153,10 @@ def fetch_dropdowns():
                     elif isinstance(v, list) and len(v) > 0 and isinstance(v[0], dict):
                         for item in v:
                             c.execute("INSERT OR REPLACE INTO seasons (id, name) VALUES (?, ?)", (item.get("value"), item.get("option")))
-        except Exception as e:
-            console.print(f"[{Fore.YELLOW}WARNING{Style.RESET_ALL}] Season parsing skipped: {e}")
-                
+        except Exception: pass
         conn.commit()
         conn.close()
-    console.print(f"[{Fore.GREEN}OK{Style.RESET_ALL}] Dropdowns metadata safely persisted to database.")
+    console.print(f"[{Fore.GREEN}OK{Style.RESET_ALL}] Dropdowns metadata safely persisted.")
 
 def fetch_all_anime_ids():
     offset = 0
@@ -181,10 +176,10 @@ def fetch_all_anime_ids():
             for s in shows:
                 ids.append(int(s["anime_id"]))
                 
-            status.update(f"[{Fore.CYAN}SCANNING{Style.RESET_ALL}] Discovering full anime catalog footprint... Scanned offset {offset} (Found {len(ids)} shows)")
+            status.update(f"[{Fore.CYAN}SCANNING{Style.RESET_ALL}] Discovering catalog... Scanned offset {offset} (Found {len(ids)} shows)")
             offset += limit
             
-    console.print(f"[{Fore.GREEN}OK{Style.RESET_ALL}] Found exactly [bold magenta]{len(ids)}[/bold magenta] unique shows available in the catalog.")
+    console.print(f"[{Fore.GREEN}OK{Style.RESET_ALL}] Found exactly [bold magenta]{len(ids)}[/bold magenta] unique shows.")
     return ids
 
 def fetch_news():
@@ -198,18 +193,16 @@ def fetch_news():
             payload = {"limit": limit, "offset": offset}
             res = requests.get(f"{BASE_URL}/news/get-published-news", headers=HEADERS, params={"json": json.dumps(payload)})
             if res.status_code != 200: break
-            
             data = res.json().get("response", {})
             if isinstance(data, list) or not data.get("data"): break
             
             for n in data["data"]:
                 c.execute("INSERT OR REPLACE INTO news VALUES (?,?,?,?,?)", 
                     (n.get("news_id"), n.get("news_title"), n.get("news_content"), n.get("news_image_url"), n.get("published_at")))
-                
             offset += limit
     conn.commit()
     conn.close()
-    console.print(f"[{Fore.GREEN}OK{Style.RESET_ALL}] Global News synced successfully.")
+    console.print(f"[{Fore.GREEN}OK{Style.RESET_ALL}] Global News synced.")
 
 def fetch_recommendations():
     offset = 0
@@ -222,18 +215,16 @@ def fetch_recommendations():
             payload = {"limit": limit, "offset": offset}
             res = requests.get(f"{BASE_URL}/recommendations/get-published-recommendations", headers=HEADERS, params={"json": json.dumps(payload)})
             if res.status_code != 200: break
-            
             data = res.json().get("response", {})
             if isinstance(data, list) or not data.get("data"): break
             
             for r in data["data"]:
                 c.execute("INSERT OR REPLACE INTO recommendations VALUES (?,?,?,?,?)", 
                     (r.get("anime_recommendation_id"), r.get("anime_id"), r.get("recommended_anime_id"), r.get("recommendation_comments"), r.get("likes_count")))
-                
             offset += limit
     conn.commit()
     conn.close()
-    console.print(f"[{Fore.GREEN}OK{Style.RESET_ALL}] Global Recommendations synced successfully.")
+    console.print(f"[{Fore.GREEN}OK{Style.RESET_ALL}] Global Recommendations synced.")
 
 def fetch_ranking_lists():
     conn = sqlite3.connect(DB_FILE)
@@ -246,19 +237,19 @@ def fetch_ranking_lists():
     
     with Progress(
         SpinnerColumn(),
-        TextColumn("[progress.description]{task.description}"),
-        BarColumn(),
+        TextColumn(f"[{Fore.CYAN}FETCHING{Style.RESET_ALL}] Rankings:"),
+        BarColumn(bar_width=20),
         TextColumn("[progress.percentage]{task.percentage:>3.0f}%"),
-        TextColumn("({task.completed}/{task.total})"),
+        TextColumn("[bold yellow]{task.fields[current_ranking]}[/bold yellow]"),
         console=console
     ) as progress:
-        task_id = progress.add_task(f"[{Fore.CYAN}FETCHING{Style.RESET_ALL}] Ranking lists", total=len(ranking_types))
+        task_id = progress.add_task("rankings", total=len(ranking_types), current_ranking="Initializing...")
         
         for r_type in ranking_types:
             offset = 0
             limit = 100
             rank_pos = 1
-            progress.update(task_id, description=f"[{Fore.CYAN}FETCHING{Style.RESET_ALL}] Ranking lists (Current: {r_type})")
+            progress.update(task_id, current_ranking=r_type)
             while True:
                 payload = {"list_type": r_type, "_limit": limit, "_offset": offset}
                 res = requests.get(f"{BASE_URL}/animes/get-published-animes", headers=HEADERS, params={"json": json.dumps(payload)})
@@ -290,88 +281,49 @@ def fetch_anime_details(anime_id):
 def worker(anime_id):
     try:
         details = fetch_anime_details(anime_id)
-        if not details: return None
+        if not details: return {"error": "Empty Response", "anime_id": anime_id}
         
         anime_genres_str = details.get("anime_genres", "")
         anime_genres_ids_str = details.get("anime_genre_ids", "")
         anime_studios_ids_str = details.get("more_info_result", {}).get("anime_studio_ids", "")
         
         anime_data = (
-            details.get("anime_id"),
-            details.get("anime_name"),
-            details.get("anime_english_title"),
-            details.get("anime_type"),
-            details.get("anime_status"),
-            details.get("anime_release_day"),
-            details.get("anime_release_year"),
-            details.get("anime_season"),
-            details.get("anime_age_rating"),
-            details.get("anime_rating"),
-            details.get("anime_rating_user_count"),
-            details.get("anime_description"),
-            details.get("anime_cover_image_url"),
-            details.get("anime_banner_image_url"),
-            details.get("just_info"),
-            details.get("more_info_result", {}).get("anime_trailer_url", ""),
-            details.get("more_info_result", {}).get("anime_duration", ""),
-            details.get("more_info_result", {}).get("anime_studios", ""),
-            anime_genres_str
+            details.get("anime_id"), details.get("anime_name"), details.get("anime_english_title"),
+            details.get("anime_type"), details.get("anime_status"), details.get("anime_release_day"),
+            details.get("anime_release_year"), details.get("anime_season"), details.get("anime_age_rating"),
+            details.get("anime_rating"), details.get("anime_rating_user_count"), details.get("anime_description"),
+            details.get("anime_cover_image_url"), details.get("anime_banner_image_url"), details.get("just_info"),
+            details.get("more_info_result", {}).get("anime_trailer_url", ""), details.get("more_info_result", {}).get("anime_duration", ""),
+            details.get("more_info_result", {}).get("anime_studios", ""), anime_genres_str
         )
         
-        anime_genres_data = []
-        if anime_genres_ids_str:
-            for gid in anime_genres_ids_str.split(","):
-                if gid.strip():
-                    anime_genres_data.append((anime_id, int(gid.strip())))
-                    
-        anime_studios_data = []
-        if anime_studios_ids_str:
-            for sid in anime_studios_ids_str.split(","):
-                if sid.strip():
-                    anime_studios_data.append((anime_id, int(sid.strip())))
+        anime_genres_data = [(anime_id, int(gid.strip())) for gid in anime_genres_ids_str.split(",") if gid.strip()] if anime_genres_ids_str else []
+        anime_studios_data = [(anime_id, int(sid.strip())) for sid in anime_studios_ids_str.split(",") if sid.strip()] if anime_studios_ids_str else []
         
         episodes_data = []
         streams_data = []
-        
         eps = details.get("episodes", {}).get("data", []) if isinstance(details.get("episodes"), dict) else []
         for ep in eps:
             episodes_data.append((
-                ep.get("episode_id"),
-                anime_id,
-                ep.get("episode_name"),
-                ep.get("episode_number"),
-                ep.get("allow_comment"),
-                ep.get("skip_from"),
-                ep.get("skip_to")
+                ep.get("episode_id"), anime_id, ep.get("episode_name"), ep.get("episode_number"),
+                ep.get("allow_comment"), ep.get("skip_from"), ep.get("skip_to")
             ))
             for stream in ep.get("episode_urls", []):
-                streams_data.append((
-                    ep.get("episode_id"),
-                    stream.get("episode_server_name"),
-                    stream.get("episode_url")
-                ))
+                streams_data.append((ep.get("episode_id"), stream.get("episode_server_name"), stream.get("episode_url")))
                 
         related_animes_data = []
         rel_animes = details.get("related_animes", {}).get("data", []) if isinstance(details.get("related_animes"), dict) else []
         for rel in rel_animes:
-            related_animes_data.append((
-                anime_id,
-                rel.get("anime_id"),
-                rel.get("relation_type")
-            ))
+            related_animes_data.append((anime_id, rel.get("anime_id"), rel.get("relation_type")))
             
         related_recommendations_data = []
         rel_recs = details.get("related_recommendations", {}).get("data", []) if isinstance(details.get("related_recommendations"), dict) else []
         for rec in rel_recs:
-            related_recommendations_data.append((
-                anime_id,
-                rec.get("anime_recommendation_id")
-            ))
+            related_recommendations_data.append((anime_id, rec.get("anime_recommendation_id")))
             
         characters_data = []
         actors_data = []
         anime_characters_actors_data = []
-        
         char_res = requests.get(f"{BASE_URL}/animes/get-anime-characters", headers=HEADERS, params={"json": json.dumps({"anime_id": anime_id, "type": "all"})})
         if char_res.status_code == 200:
             char_data = char_res.json()
@@ -389,16 +341,10 @@ def worker(anime_id):
                     anime_characters_actors_data.append((anime_id, 0, s_id, s.get("staff_position", "Staff")))
                 
         return {
-            "anime": anime_data, 
-            "episodes": episodes_data, 
-            "streams": streams_data,
-            "related_animes": related_animes_data,
-            "related_recommendations": related_recommendations_data,
-            "anime_genres_map": anime_genres_data,
-            "anime_studios_map": anime_studios_data,
-            "characters": characters_data,
-            "actors": actors_data,
-            "anime_characters_actors": anime_characters_actors_data
+            "anime": anime_data, "episodes": episodes_data, "streams": streams_data,
+            "related_animes": related_animes_data, "related_recommendations": related_recommendations_data,
+            "anime_genres_map": anime_genres_data, "anime_studios_map": anime_studios_data,
+            "characters": characters_data, "actors": actors_data, "anime_characters_actors": anime_characters_actors_data
         }
     except Exception as e:
         return {"error": str(e), "anime_id": anime_id}
@@ -423,15 +369,16 @@ def main():
     
     with Progress(
         SpinnerColumn(),
-        TextColumn("[progress.description]{task.description}"),
-        BarColumn(),
+        TextColumn(f"[{Fore.BLUE}EXTRACTING{Style.RESET_ALL}]"),
+        BarColumn(bar_width=35),
         TextColumn("[progress.percentage]{task.percentage:>3.0f}%"),
         TextColumn("[bold green]({task.completed}/{task.total})[/bold green]"),
         TimeElapsedColumn(),
         TimeRemainingColumn(),
+        TextColumn("[dim]Processing:[/dim] [bold white]{task.fields[latest_anime]}[/bold white]"),
         console=console
     ) as progress:
-        task_id = progress.add_task(f"[{Fore.BLUE}EXTRACTING{Style.RESET_ALL}] Anime Details, Episodes, & Streams...", total=len(ids))
+        task_id = progress.add_task("extracting", total=len(ids), latest_anime="Starting background workers...")
         
         with ThreadPoolExecutor(max_workers=20) as executor:
             futures = {executor.submit(worker, aid): aid for aid in ids}
@@ -450,13 +397,18 @@ def main():
                     c.executemany('''INSERT OR IGNORE INTO actors VALUES (?,?,?)''', res["actors"])
                     c.executemany('''INSERT OR IGNORE INTO anime_characters_actors VALUES (?,?,?,?)''', res["anime_characters_actors"])
                     conn.commit()
-                    progress.update(task_id, description=f"[{Fore.BLUE}EXTRACTING{Style.RESET_ALL}] [dim]{res['anime'][1]}[/dim]")
+                    
+                    # Update progress UI with the name of the successfully scraped anime
+                    anime_name = str(res["anime"][1])
+                    if len(anime_name) > 35: anime_name = anime_name[:32] + "..."
+                    progress.update(task_id, advance=1, latest_anime=anime_name)
                 else:
-                    progress.console.print(f"[{Fore.RED}ERROR{Style.RESET_ALL}] Failed to fetch Anime ID {aid}: {res.get('error', 'Unknown Error')}")
-                progress.advance(task_id)
+                    err_msg = res.get('error', 'Unknown Error') if res else "Empty Details"
+                    progress.console.print(f"[{Fore.RED}ERROR{Style.RESET_ALL}] Failed ID {aid}: {err_msg}")
+                    progress.update(task_id, advance=1, latest_anime=f"[red]Failed {aid}[/red]")
                 
     conn.close()
-    console.print(f"\n[bold green]✓ Scraping Complete![/bold green] All {len(ids)} shows and associations successfully dumped to [bold cyan]{DB_FILE}[/bold cyan]!")
+    console.print(f"\n[bold green]✓ Scraping Complete![/bold green] All {len(ids)} shows successfully dumped to [bold cyan]{DB_FILE}[/bold cyan]!")
 
 if __name__ == "__main__":
     main()
