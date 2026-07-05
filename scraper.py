@@ -301,6 +301,7 @@ def worker(anime_id):
         anime_genres_str = details.get("anime_genres", "")
         anime_genres_ids_str = details.get("anime_genre_ids", "")
         anime_studios_ids_str = details.get("more_info_result", {}).get("anime_studio_ids", "")
+        anime_studios_names_str = details.get("more_info_result", {}).get("anime_studios", "")
         
         anime_data = (
             details.get("anime_id"), details.get("anime_name"), details.get("anime_english_title"),
@@ -309,11 +310,18 @@ def worker(anime_id):
             details.get("anime_rating"), details.get("anime_rating_user_count"), details.get("anime_description"),
             details.get("anime_cover_image_url"), details.get("anime_banner_image_url"), details.get("just_info"),
             details.get("more_info_result", {}).get("anime_trailer_url", ""), details.get("more_info_result", {}).get("anime_duration", ""),
-            details.get("more_info_result", {}).get("anime_studios", ""), anime_genres_str
+            anime_studios_names_str, anime_genres_str
         )
         
         anime_genres_data = [(anime_id, int(gid.strip())) for gid in anime_genres_ids_str.split(",") if gid.strip()] if anime_genres_ids_str else []
         anime_studios_data = [(anime_id, int(sid.strip())) for sid in anime_studios_ids_str.split(",") if sid.strip()] if anime_studios_ids_str else []
+        
+        studios_to_insert = []
+        if anime_studios_ids_str and anime_studios_names_str:
+            s_ids = [sid.strip() for sid in anime_studios_ids_str.split(",") if sid.strip()]
+            s_names = [sname.strip() for sname in anime_studios_names_str.split(",") if sname.strip()]
+            for sid, sname in zip(s_ids, s_names):
+                studios_to_insert.append((int(sid), sname))
         
         episodes_data = []
         streams_data = []
@@ -359,7 +367,8 @@ def worker(anime_id):
             "anime": anime_data, "episodes": episodes_data, "streams": streams_data,
             "related_animes": related_animes_data, "related_recommendations": related_recommendations_data,
             "anime_genres_map": anime_genres_data, "anime_studios_map": anime_studios_data,
-            "characters": characters_data, "actors": actors_data, "anime_characters_actors": anime_characters_actors_data
+            "characters": characters_data, "actors": actors_data, "anime_characters_actors": anime_characters_actors_data,
+            "studios_to_insert": studios_to_insert
         }
     except Exception as e:
         return {"error": str(e), "anime_id": anime_id}
@@ -402,6 +411,7 @@ def main():
                 res = future.result()
                 if res and "error" not in res:
                     c.execute('''INSERT OR REPLACE INTO animes VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''', res["anime"])
+                    c.executemany('''INSERT OR IGNORE INTO studios (id, name) VALUES (?,?)''', res["studios_to_insert"])
                     c.executemany('''INSERT OR IGNORE INTO anime_genres_map VALUES (?,?)''', res["anime_genres_map"])
                     c.executemany('''INSERT OR IGNORE INTO anime_studios_map VALUES (?,?)''', res["anime_studios_map"])
                     c.executemany('''INSERT OR REPLACE INTO episodes VALUES (?,?,?,?,?,?,?)''', res["episodes"])
