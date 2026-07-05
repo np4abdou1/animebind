@@ -4,6 +4,7 @@ import sqlite3
 import time
 import os
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from urllib.parse import urlparse
 import colorama
 from colorama import Fore, Style
 from rich.console import Console
@@ -19,6 +20,13 @@ HEADERS = {
     "Accept": "application/json"
 }
 BASE_URL = "https://anslayer.com/anime/public"
+
+# Shared sessions for connection reuse (HTTP keep-alive)
+_session = requests.Session()
+_session.headers.update(HEADERS)
+
+_muilt_session = requests.Session()
+_muilt_session.headers.update({"User-Agent": "Mozilla/5.0"})
 
 def resolve_muilt_label(url: str) -> str:
     if "mediafire.com" in url:
@@ -52,7 +60,6 @@ def resolve_muilt_label(url: str) -> str:
     if "zxhulu" in url: return "Zxhulu"
     if "telegram" in url: return "Telegram"
     # If no match, extract domain prefix
-    from urllib.parse import urlparse
     try:
         host = urlparse(url).hostname or "external"
         parts = host.split(".")
@@ -62,6 +69,9 @@ def resolve_muilt_label(url: str) -> str:
 
 def init_db():
     conn = sqlite3.connect(DB_FILE)
+    conn.execute("PRAGMA synchronous = OFF")
+    conn.execute("PRAGMA journal_mode = MEMORY")
+    conn.execute("PRAGMA cache_size = 10000")
     c = conn.cursor()
     c.executescript("""
     CREATE TABLE IF NOT EXISTS genres (id INTEGER PRIMARY KEY, name TEXT);
@@ -172,12 +182,15 @@ def init_db():
 
 def fetch_dropdowns():
     with console.status(f"[{Fore.CYAN}FETCHING{Style.RESET_ALL}] Anime Metadata Dropdowns (Genres, Years, Studios, Seasons)...") as status:
-        res = requests.get(f"{BASE_URL}/animes/get-anime-dropdowns", headers=HEADERS)
+        res = _session.get(f"{BASE_URL}/animes/get-anime-dropdowns")
         if res.status_code != 200: return
         data = res.json().get("response", {})
         
-        conn = sqlite3.connect(DB_FILE)
-        c = conn.cursor()
+    conn = sqlite3.connect(DB_FILE)
+    conn.execute("PRAGMA synchronous = OFF")
+    conn.execute("PRAGMA journal_mode = MEMORY")
+    conn.execute("PRAGMA cache_size = 10000")
+    c = conn.cursor()
         
         for t_key, table in [("anime_genres", "genres"), ("anime_release_years", "years"), ("anime_studio_ids", "studios")]:
             items = data.get(t_key, {}).get("data", [])
@@ -206,7 +219,7 @@ def fetch_all_anime_ids():
     with console.status(f"[{Fore.CYAN}SCANNING{Style.RESET_ALL}] Discovering full anime catalog footprint...") as status:
         while True:
             payload = {"list_type": "filter", "_limit": limit, "_offset": offset, "_order_by": "latest_first"}
-            res = requests.get(f"{BASE_URL}/animes/get-published-animes", headers=HEADERS, params={"json": json.dumps(payload)})
+            res = _session.get(f"{BASE_URL}/animes/get-published-animes", params={"json": json.dumps(payload)})
             if res.status_code != 200: break
             
             data = res.json().get("response", {})
@@ -233,7 +246,7 @@ def fetch_news():
     with console.status(f"[{Fore.CYAN}FETCHING{Style.RESET_ALL}] Global News Announcements...") as status:
         while True:
             payload = {"_limit": limit, "_offset": offset}
-            res = requests.get(f"{BASE_URL}/news/get-published-news", headers=HEADERS, params={"json": json.dumps(payload)})
+            res = _session.get(f"{BASE_URL}/news/get-published-news", params={"json": json.dumps(payload)})
             if res.status_code != 200: break
             data = res.json().get("response", {})
             if isinstance(data, list) or not data.get("data"): break
@@ -261,7 +274,7 @@ def fetch_recommendations():
     with console.status(f"[{Fore.CYAN}FETCHING{Style.RESET_ALL}] Community Recommendations...") as status:
         while True:
             payload = {"list_type": "all", "_limit": limit, "_offset": offset}
-            res = requests.get(f"{BASE_URL}/recommendations/get-published-recommendations", headers=HEADERS, params={"json": json.dumps(payload)})
+            res = _session.get(f"{BASE_URL}/recommendations/get-published-recommendations", params={"json": json.dumps(payload)})
             if res.status_code != 200: break
             data = res.json().get("response", {})
             if isinstance(data, list) or not data.get("data"): break
@@ -306,7 +319,7 @@ def fetch_ranking_lists():
             progress.update(task_id, current_ranking=r_type)
             while True:
                 payload = {"list_type": r_type, "_limit": limit, "_offset": offset}
-                res = requests.get(f"{BASE_URL}/animes/get-published-animes", headers=HEADERS, params={"json": json.dumps(payload)})
+                res = _session.get(f"{BASE_URL}/animes/get-published-animes", params={"json": json.dumps(payload)})
                 if res.status_code != 200: break
                 
                 data = res.json().get("response", {})
@@ -321,15 +334,15 @@ def fetch_ranking_lists():
                 actual_limit = int(data.get("meta_data", {}).get("_limit", limit))
                 if len(shows) < actual_limit: break
                 offset += actual_limit
-                time.sleep(0.05)
-            progress.advance(task_id)
+                    progress.advance(task_id)
+            
             
     conn.commit()
     conn.close()
     console.print(f"[{Fore.GREEN}OK{Style.RESET_ALL}] All ranking lists safely mapped.")
 
 def fetch_anime_details(anime_id):
-    res = requests.get(f"{BASE_URL}/anime/get-anime-details", headers=HEADERS, params={"anime_id": anime_id, "fetch_episodes": "Yes", "more_info": "Yes"})
+    res = _session.get(f"{BASE_URL}/anime/get-anime-details", params={"anime_id": anime_id, "fetch_episodes": "Yes", "more_info": "Yes"})
     if res.status_code != 200: return None
     return res.json().get("response")
 
@@ -379,7 +392,6 @@ def worker(anime_id):
                     # Expand muilt: fetch JSON array of provider links
                     try:
                         candidates = [srv_url]
-                        from urllib.parse import urlparse
                         parsed = urlparse(srv_url)
                         if parsed.hostname and parsed.hostname != "anslayer.com":
                             anslayer_url = f"https://anslayer.com{parsed.path}"
@@ -390,7 +402,7 @@ def worker(anime_id):
                         seen = set()
                         for cand_url in candidates:
                             try:
-                                r = requests.get(cand_url, timeout=10)
+                                r = _muilt_session.get(cand_url, timeout=5)
                                 if r.status_code == 200:
                                     links = r.json()
                                     if isinstance(links, list):
@@ -420,7 +432,7 @@ def worker(anime_id):
         characters_data = []
         actors_data = []
         anime_characters_actors_data = []
-        char_res = requests.get(f"{BASE_URL}/animes/get-anime-characters", headers=HEADERS, params={"json": json.dumps({"anime_id": anime_id, "type": "all"})})
+        char_res = _session.get(f"{BASE_URL}/animes/get-anime-characters", params={"json": json.dumps({"anime_id": anime_id, "type": "all"})})
         if char_res.status_code == 200:
             char_data = char_res.json()
             for c_group in ["main", "supporting"]:
@@ -477,7 +489,7 @@ def main():
     ) as progress:
         task_id = progress.add_task("extracting", total=len(ids), latest_anime="Starting background workers...")
         
-        with ThreadPoolExecutor(max_workers=20) as executor:
+        with ThreadPoolExecutor(max_workers=80) as executor:
             futures = {executor.submit(worker, aid): aid for aid in ids}
             for future in as_completed(futures):
                 aid = futures[future]
