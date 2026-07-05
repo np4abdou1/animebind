@@ -166,7 +166,13 @@ final class AnimeController
             $recommendations[] = $r;
         }
 
-        return view('anime', compact('anime', 'episodes', 'characters', 'related', 'recommendations'));
+        return view('anime', [
+            'anime' => $anime,
+            'episodes' => collect($episodes),
+            'characters' => collect($characters),
+            'related' => collect($related),
+            'recommendations' => collect($recommendations),
+        ]);
     }
 
     public function episode(int $id): View
