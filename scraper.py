@@ -177,7 +177,9 @@ def fetch_all_anime_ids():
                 ids.append(int(s["anime_id"]))
                 
             status.update(f"[{Fore.CYAN}SCANNING{Style.RESET_ALL}] Discovering catalog... Scanned offset {offset} (Found {len(ids)} shows)")
-            offset += limit
+            actual_limit = int(data.get("meta_data", {}).get("_limit", limit))
+            if len(shows) < actual_limit: break
+            offset += actual_limit
             
     console.print(f"[{Fore.GREEN}OK{Style.RESET_ALL}] Found exactly [bold magenta]{len(ids)}[/bold magenta] unique shows.")
     return ids
@@ -190,16 +192,22 @@ def fetch_news():
     
     with console.status(f"[{Fore.CYAN}FETCHING{Style.RESET_ALL}] Global News Announcements...") as status:
         while True:
-            payload = {"limit": limit, "offset": offset}
+            payload = {"_limit": limit, "_offset": offset}
             res = requests.get(f"{BASE_URL}/news/get-published-news", headers=HEADERS, params={"json": json.dumps(payload)})
             if res.status_code != 200: break
             data = res.json().get("response", {})
             if isinstance(data, list) or not data.get("data"): break
             
-            for n in data["data"]:
+            shows = data["data"]
+            for n in shows:
                 c.execute("INSERT OR REPLACE INTO news VALUES (?,?,?,?,?)", 
                     (n.get("news_id"), n.get("news_title"), n.get("news_content"), n.get("news_image_url"), n.get("published_at")))
-            offset += limit
+            
+            status.update(f"[{Fore.CYAN}FETCHING{Style.RESET_ALL}] Global News Announcements... (Scraped offset {offset})")
+            
+            actual_limit = int(data.get("meta_data", {}).get("_limit", limit))
+            if len(shows) < actual_limit: break
+            offset += actual_limit
     conn.commit()
     conn.close()
     console.print(f"[{Fore.GREEN}OK{Style.RESET_ALL}] Global News synced.")
@@ -212,16 +220,22 @@ def fetch_recommendations():
     
     with console.status(f"[{Fore.CYAN}FETCHING{Style.RESET_ALL}] Community Recommendations...") as status:
         while True:
-            payload = {"limit": limit, "offset": offset}
+            payload = {"_limit": limit, "_offset": offset}
             res = requests.get(f"{BASE_URL}/recommendations/get-published-recommendations", headers=HEADERS, params={"json": json.dumps(payload)})
             if res.status_code != 200: break
             data = res.json().get("response", {})
             if isinstance(data, list) or not data.get("data"): break
             
-            for r in data["data"]:
+            shows = data["data"]
+            for r in shows:
                 c.execute("INSERT OR REPLACE INTO recommendations VALUES (?,?,?,?,?)", 
                     (r.get("anime_recommendation_id"), r.get("anime_id"), r.get("recommended_anime_id"), r.get("recommendation_comments"), r.get("likes_count")))
-            offset += limit
+            
+            status.update(f"[{Fore.CYAN}FETCHING{Style.RESET_ALL}] Community Recommendations... (Scraped offset {offset})")
+            
+            actual_limit = int(data.get("meta_data", {}).get("_limit", limit))
+            if len(shows) < actual_limit: break
+            offset += actual_limit
     conn.commit()
     conn.close()
     console.print(f"[{Fore.GREEN}OK{Style.RESET_ALL}] Global Recommendations synced.")
@@ -264,8 +278,9 @@ def fetch_ranking_lists():
                               (r_type, int(s["anime_id"]), rank_pos))
                     rank_pos += 1
                     
-                if len(shows) < limit: break
-                offset += limit
+                actual_limit = int(data.get("meta_data", {}).get("_limit", limit))
+                if len(shows) < actual_limit: break
+                offset += actual_limit
                 time.sleep(0.05)
             progress.advance(task_id)
             
